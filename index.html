@@ -7,104 +7,63 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: 'Inter', sans-serif; }
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
     .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
     .scrollbar-thin::-webkit-scrollbar-track { background: #f1f5f9; }
     .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
   </style>
 </head>
-<body class="bg-slate-100 text-slate-800 antialiased">
+<body class="bg-slate-100 text-slate-800 antialiased selection:bg-blue-600 selection:text-white">
 
   <!-- LOGIN SCREEN -->
-  <div id="loginScreen" class="min-h-screen bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 flex items-center justify-center p-4">
-    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
-      <div class="bg-gradient-to-r from-blue-700 to-blue-600 px-6 py-6 text-white flex items-center gap-3.5">
-        <div class="w-12 h-12 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center font-extrabold text-lg tracking-tight border border-white/20">
-          HB
-        </div>
-        <div>
-          <h1 class="text-xl font-extrabold tracking-tight">HOTLINE BPO</h1>
-          <p class="text-xs text-blue-100 font-medium">Cloud Lead Operations & Routing Portal</p>
+  <div id="loginScreen" class="min-h-screen bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white/95 backdrop-blur rounded-3xl shadow-2xl overflow-hidden border border-slate-200/80">
+      <div class="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 px-7 py-6 text-white flex items-center justify-between">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center font-extrabold text-lg tracking-tight border border-white/25 shadow-inner">
+            HB
+          </div>
+          <div>
+            <h1 class="text-xl font-extrabold tracking-tight">HOTLINE BPO</h1>
+            <p class="text-xs text-blue-100 font-medium">Cloud Lead Operations & Routing Portal</p>
+          </div>
         </div>
       </div>
 
-      <form id="loginForm" class="p-6 space-y-5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold text-slate-700">Sign in to workspace</span>
-          <button type="button" id="openCloudSetupFromLogin"
-            class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
-            title="Click to connect Supabase Cloud">
-            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-            <span id="loginCloudBadgeText">Session Memory</span>
-          </button>
+      <form id="loginForm" class="p-7 space-y-5">
+        <div class="flex items-center justify-between gap-2 bg-slate-50 px-3.5 py-2.5 rounded-2xl border border-slate-200/70">
+          <span class="text-xs font-bold text-slate-600">Workspace Status</span>
+          <span id="loginCloudBadge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+            <span id="loginCloudBadgeText">Connecting Cloud...</span>
+          </span>
         </div>
 
-        <div id="loginError" class="hidden text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3.5 py-2.5"></div>
+        <div id="loginError" class="hidden text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></div>
 
         <div>
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Email Address</label>
           <input id="loginEmail" type="email" required placeholder="Enter your work email"
-            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600" />
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50/50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition" />
         </div>
 
         <div>
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Password</label>
           <div class="relative">
             <input id="loginPassword" type="password" required placeholder="Enter your password"
-              class="w-full px-3.5 py-2.5 pr-12 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600" />
-            <button type="button" id="togglePwdBtn" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-semibold">
+              class="w-full px-4 py-2.5 pr-14 rounded-xl border border-slate-300 bg-slate-50/50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition" />
+            <button type="button" id="togglePwdBtn" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 text-xs font-bold">
               Show
             </button>
           </div>
         </div>
 
         <button type="submit"
-          class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-3 rounded-xl shadow-md shadow-blue-600/20 transition">
+          class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm py-3 rounded-xl shadow-lg shadow-blue-600/25 transition">
           Sign In to CRM →
         </button>
-
-        <div class="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Want multi-device sync?</span>
-          <button type="button" id="setupSupabaseLink" class="font-bold text-blue-600 hover:underline">
-            Connect Supabase Cloud
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- SUPABASE CLOUD CONNECT MODAL -->
-  <div id="cloudSetupModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
-      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-        <div>
-          <h3 class="font-extrabold text-sm">Connect Supabase Cloud Database</h3>
-          <p class="text-[11px] text-slate-300">Paste your Supabase URL & anon public key — no code editing needed</p>
-        </div>
-        <button type="button" id="closeCloudSetupBtn" class="text-slate-300 hover:text-white font-bold text-lg">×</button>
-      </div>
-      <form id="cloudSetupForm" class="p-6 space-y-4">
-        <div id="cloudSetupFeedback" class="hidden text-xs font-semibold px-3.5 py-2.5 rounded-xl border"></div>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Project URL</label>
-          <input id="inputSupabaseUrl" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co"
-            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono" />
-        </div>
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Supabase Anon Public Key</label>
-          <textarea id="inputSupabaseKey" rows="3" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono"></textarea>
-        </div>
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <button type="button" id="disconnectCloudBtn" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50">
-            Use Session Only
-          </button>
-          <button type="submit" id="connectCloudSubmitBtn" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">
-            Connect & Sync Now
-          </button>
-        </div>
       </form>
     </div>
   </div>
@@ -113,10 +72,10 @@
   <div id="appShell" class="hidden min-h-screen flex flex-col lg:flex-row">
 
     <!-- SIDEBAR -->
-    <aside class="w-full lg:w-64 bg-slate-900 text-slate-200 flex-shrink-0 flex flex-col justify-between">
+    <aside class="w-full lg:w-64 bg-slate-950 text-slate-200 flex-shrink-0 flex flex-col justify-between border-r border-slate-800/80">
       <div>
-        <div class="px-5 py-5 border-b border-slate-800 flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-extrabold text-white text-base shadow">
+        <div class="px-5 py-5 border-b border-slate-800/80 flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-extrabold text-white text-base shadow-md shadow-blue-600/20">
             HB
           </div>
           <div>
@@ -128,19 +87,19 @@
         <nav id="sidebarNav" class="p-3 space-y-1"></nav>
       </div>
 
-      <div class="p-4 border-t border-slate-800 space-y-3">
-        <div class="bg-slate-800/80 rounded-xl p-3">
+      <div class="p-4 border-t border-slate-800/80 space-y-3">
+        <div class="bg-slate-900 rounded-2xl p-3.5 border border-slate-800">
           <div class="flex items-center justify-between">
-            <span id="currentUserRoleBadge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-600 text-white">ADMIN</span>
+            <span id="currentUserRoleBadge" class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-600 text-white">ADMIN</span>
             <span id="syncDotLabel" class="text-[11px] text-amber-400 font-semibold flex items-center gap-1">
               <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Session
             </span>
           </div>
-          <div id="currentUserEmail" class="text-xs text-slate-300 font-medium mt-1.5 truncate">admin@hotlinebpo.com</div>
+          <div id="currentUserEmail" class="text-xs text-slate-300 font-medium mt-2 truncate">admin@hotlinebpo.com</div>
         </div>
 
         <button id="logoutBtn"
-          class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-rose-600/90 text-slate-200 hover:text-white text-xs font-semibold transition">
+          class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-rose-600 text-slate-300 hover:text-white border border-slate-800 hover:border-rose-600 text-xs font-bold transition">
           Sign Out
         </button>
       </div>
@@ -148,108 +107,135 @@
 
     <!-- CONTENT AREA -->
     <div class="flex-1 flex flex-col min-w-0">
-      <header class="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <header class="bg-white/90 backdrop-blur border-b border-slate-200/80 px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20">
         <div>
-          <h2 id="pageTitle" class="text-lg font-extrabold text-slate-900">1 — Create Lead</h2>
-          <p id="pageSubtitle" class="text-xs text-slate-500">Submit new customer intake and route to an active buyer</p>
+          <h2 id="pageTitle" class="text-lg font-extrabold text-slate-900 tracking-tight">1 — Create Lead</h2>
+          <p id="pageSubtitle" class="text-xs text-slate-500 font-medium">Submit new customer intake and route to selected buyers</p>
         </div>
 
         <div class="flex items-center gap-3">
-          <button type="button" id="headerCloudBtn"
-            class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
+          <span id="headerCloudStatus" class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
             <span class="w-2 h-2 rounded-full bg-amber-500"></span>
             <span id="headerCloudStatusText">Session Memory</span>
-          </button>
+          </span>
           <button id="exportCsvBtn"
-            class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition">
             Export CSV
           </button>
         </div>
       </header>
 
-      <div id="toastBanner" class="hidden mx-6 mt-4 px-4 py-3 rounded-xl text-xs font-semibold border"></div>
+      <div id="toastBanner" class="hidden mx-6 mt-4 px-4 py-3 rounded-xl text-xs font-semibold border shadow-sm"></div>
 
-      <main id="mainContent" class="p-6 flex-1 overflow-y-auto"></main>
+      <main id="mainContent" class="p-6 flex-1 overflow-y-auto scrollbar-thin"></main>
     </div>
   </div>
 
   <!-- EDIT / OVERRIDE MODAL -->
   <div id="editModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h3 class="font-extrabold text-slate-900 text-base">Edit Lead & Status</h3>
-        <button id="closeModalBtn" class="text-slate-400 hover:text-slate-700 font-bold text-lg">×</button>
+    <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+        <div>
+          <h3 class="font-extrabold text-slate-900 text-base">Edit Lead, Routing & Override</h3>
+          <p class="text-[11px] text-slate-500">Update customer details, disposition status, and buyer assignment</p>
+        </div>
+        <button id="closeModalBtn" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-500 hover:text-slate-800 font-bold text-lg">×</button>
       </div>
       <form id="editLeadForm" class="p-6 space-y-4">
         <input type="hidden" id="editLeadId" />
         <div id="editDupAlert" class="hidden text-xs font-semibold px-3.5 py-2.5 rounded-xl border"></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">First Name *</label>
-            <input id="editFirstName" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
+            <input id="editFirstName" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Last Name *</label>
-            <input id="editLastName" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
+            <input id="editLastName" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Phone Number *</label>
-            <input id="editPhone" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">Agent Name *</label>
+            <input id="editAgentName" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Date of Birth</label>
-            <input id="editDob" type="date" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+            <input id="editPhone" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Email Address</label>
-            <input id="editEmail" type="email" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">Date of Birth</label>
+            <input id="editDob" type="date" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Buyer *</label>
-            <select id="editBuyer" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"></select>
-          </div>
-          <div class="sm:col-span-2">
-            <label class="block text-xs font-bold text-slate-600 mb-1">Street Address</label>
-            <input id="editAddress" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+            <input id="editEmail" type="email" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">City</label>
-            <input id="editCity" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">State</label>
-              <input id="editState" maxlength="2" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">Zip Code</label>
-              <input id="editZip" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            </div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Buyer *</label>
+            <select id="editBuyer" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"></select>
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Status</label>
-            <select id="editStatus" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Status</label>
+            <select id="editStatus" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white">
               <option value="Pending">Pending</option>
               <option value="Quoted">Quoted</option>
               <option value="Rejected">Rejected</option>
             </select>
           </div>
-          <div id="adminOverrideBox" class="hidden flex items-center gap-2 pt-5">
-            <input id="editAdminOverride" type="checkbox" class="w-4 h-4 rounded text-blue-600" />
-            <label for="editAdminOverride" class="text-xs font-bold text-indigo-700">Admin Override Lock</label>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Street Address</label>
+            <input id="editAddress" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">City</label>
+            <input id="editCity" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">State</label>
+              <input id="editState" maxlength="2" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm uppercase" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">Zip Code</label>
+              <input id="editZip" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+            </div>
           </div>
           <div class="sm:col-span-2">
-            <label class="block text-xs font-bold text-slate-600 mb-1">Comments / Disposition Notes</label>
-            <textarea id="editComments" rows="2" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"></textarea>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Comments / Disposition Notes</label>
+            <textarea id="editComments" rows="2" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"></textarea>
+          </div>
+
+          <!-- ADMIN OVERRIDE PANEL -->
+          <div id="adminOverridePanel" class="hidden sm:col-span-2 bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <label for="editAdminOverride" class="flex items-center gap-2 text-xs font-extrabold text-indigo-900 cursor-pointer">
+                <input id="editAdminOverride" type="checkbox" class="w-4 h-4 rounded text-indigo-600" />
+                <span>Admin Override Lock (Allows agent edit even when Rejected)</span>
+              </label>
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-600 text-white">Admin Only</span>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-indigo-900 mb-1">Admin Override Comments</label>
+              <textarea id="editAdminOverrideComment" rows="2" placeholder="Explain override approval, QA review, or buyer exception..."
+                class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs"></textarea>
+            </div>
           </div>
         </div>
         <div class="flex justify-end gap-3 pt-2">
-          <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Cancel</button>
-          <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Save Changes</button>
+          <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">Save Changes</button>
         </div>
       </form>
     </div>
   </div>
+
+  <!-- DIRECT SUPABASE CREDENTIALS -->
+  <script>
+    const RAW_SUPABASE_URL = "https://qnlsxvplqglhmavsacxz.supabase.co/rest/v1/";
+    window.supabaseConfig = {
+      url: RAW_SUPABASE_URL.replace(/\/rest\/v1\/?$/, ""),
+      anonKey: "sb_publishable__FwMMRFLkC9hVWJwVBMk-Q_eQAL8zlj"
+    };
+  </script>
 
   <script>
     const DEFAULT_STATE = {
@@ -269,6 +255,7 @@
           id: "L-1001",
           firstName: "Marcus",
           lastName: "Bennett",
+          agentName: "Zeeshan Ali",
           phone: "5125550148",
           dob: "1984-05-14",
           email: "m.bennett@example.com",
@@ -281,12 +268,14 @@
           comments: "2 vehicles bundled, clean driving record.",
           createdBy: "agent@hotlinebpo.com",
           createdAt: "2026-11-28 19:20",
-          adminOverride: false
+          adminOverride: false,
+          adminOverrideComment: ""
         },
         {
           id: "L-1002",
           firstName: "Sandra",
           lastName: "Kowalski",
+          agentName: "Hina Tariq",
           phone: "3125550192",
           dob: "1976-09-22",
           email: "skowalski@example.com",
@@ -299,12 +288,14 @@
           comments: "Hail damage inspection requested.",
           createdBy: "agent@hotlinebpo.com",
           createdAt: "2026-11-29 21:05",
-          adminOverride: false
+          adminOverride: false,
+          adminOverrideComment: ""
         },
         {
           id: "L-1003",
           firstName: "Harold",
           lastName: "Jenkins",
+          agentName: "Bilal Mahmood",
           phone: "4045550177",
           dob: "1957-02-11",
           email: "hjenkins57@example.com",
@@ -317,12 +308,12 @@
           comments: "Outside target zip code.",
           createdBy: "agent@hotlinebpo.com",
           createdAt: "2026-11-30 18:40",
-          adminOverride: false
+          adminOverride: false,
+          adminOverrideComment: ""
         }
       ]
     };
 
-    const STORAGE_KEY_CFG = "hotline_bpo_supabase_cfg_v1";
     let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
     let currentUser = null;
     let activeTab = "create";
@@ -332,7 +323,7 @@
     let isCloudConnected = false;
 
     const NAV_ITEMS = [
-      { id: "create", label: "1 — Create Lead", subtitle: "Submit new customer intake and route to an active buyer" },
+      { id: "create", label: "1 — Create Lead", subtitle: "Submit customer intake with agent attribution and selective buyer routing" },
       { id: "dashboard", label: "2 — Dashboard", subtitle: "Live operational overview across campaigns and buyers" },
       { id: "reports", label: "3 — Reports", subtitle: "Performance breakdown by buyer, agent, and disposition" },
       { id: "all", label: "4 — All Leads", subtitle: "Complete searchable database of all routed leads" },
@@ -340,138 +331,51 @@
       { id: "rejected", label: "6 — Rejected Leads", subtitle: "Disqualified leads & Admin override queue" },
       { id: "pending", label: "7 — Pending Leads", subtitle: "Leads awaiting buyer disposition updates" },
       { id: "buyers", label: "Buyers Section", subtitle: "Manage active buyers, verticals, and routing status" },
-      { id: "settings", label: "Users & Settings", subtitle: "Admin credentials, Supabase Cloud connection, and backups", adminOnly: true }
+      { id: "settings", label: "Users & Settings", subtitle: "Admin credentials and JSON backup/restore", adminOnly: true }
     ];
 
     function normalizePhone(raw) {
       return String(raw || "").replace(/\D/g, "");
     }
 
-    // Per-buyer duplicate lookup helper
-    function checkPhoneDuplicates(rawPhone, targetBuyer, ignoreLeadId = null) {
+    // Selective-buyer duplicate lookup: checks selected buyers vs other buyers
+    function evaluateSelectiveBuyerDuplicates(rawPhone, selectedBuyers, ignoreLeadId = null) {
       const clean = normalizePhone(rawPhone);
+      const chosen = Array.isArray(selectedBuyers) ? selectedBuyers : (selectedBuyers ? [selectedBuyers] : []);
       if (!clean || clean.length < 7) {
-        return { sameBuyerDup: null, otherBuyerMatches: [] };
+        return { blockedBuyers: [], otherBuyerMatches: [] };
       }
       const matches = appState.leads.filter(
         l => l.id !== ignoreLeadId && normalizePhone(l.phone) === clean
       );
-      const sameBuyerDup = matches.find(l => l.buyer === targetBuyer) || null;
-      const otherBuyerMatches = matches.filter(l => l.buyer !== targetBuyer);
-      return { sameBuyerDup, otherBuyerMatches };
-    }
+      const blockedBuyers = chosen
+        .map(buyerName => {
+          const hit = matches.find(m => m.buyer === buyerName);
+          return hit ? { buyer: buyerName, lead: hit } : null;
+        })
+        .filter(Boolean);
 
-    function getSavedCloudConfig() {
-      const params = new URLSearchParams(window.location.search);
-      const urlParam = params.get("sb_url");
-      const keyParam = params.get("sb_key");
-      if (urlParam && keyParam) {
-        const cfg = { url: urlParam.trim(), anonKey: keyParam.trim() };
-        try { localStorage.setItem(STORAGE_KEY_CFG, JSON.stringify(cfg)); } catch {}
-        return cfg;
-      }
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY_CFG);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return null;
+      const otherBuyerMatches = matches.filter(m => !chosen.includes(m.buyer));
+      return { blockedBuyers, otherBuyerMatches };
     }
 
     function setCloudStatusUI(connected, labelText) {
       isCloudConnected = connected;
-      const loginBtn = document.getElementById("openCloudSetupFromLogin");
+      const loginBadge = document.getElementById("loginCloudBadge");
       const loginText = document.getElementById("loginCloudBadgeText");
-      const headerBtn = document.getElementById("headerCloudBtn");
+      const headerStatus = document.getElementById("headerCloudStatus");
       const headerText = document.getElementById("headerCloudStatusText");
       const syncDot = document.getElementById("syncDotLabel");
 
       if (connected) {
-        loginBtn.className = "inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition";
-        loginBtn.querySelector("span").className = "w-2 h-2 rounded-full bg-emerald-500";
+        loginBadge.className = "inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        loginBadge.querySelector("span").className = "w-2 h-2 rounded-full bg-emerald-500";
         loginText.textContent = labelText || "Supabase Cloud Ready";
 
-        headerBtn.className = "inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition";
-        headerBtn.querySelector("span").className = "w-2 h-2 rounded-full bg-emerald-500";
+        headerStatus.className = "inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        headerStatus.querySelector("span").className = "w-2 h-2 rounded-full bg-emerald-500";
         headerText.textContent = "Live Cloud Sync";
 
         syncDot.className = "text-[11px] text-emerald-400 font-semibold flex items-center gap-1";
         syncDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Cloud`;
-      } else {
-        loginBtn.className = "inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition";
-        loginBtn.querySelector("span").className = "w-2 h-2 rounded-full bg-amber-500";
-        loginText.textContent = labelText || "Session Memory";
-
-        headerBtn.className = "inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition";
-        headerBtn.querySelector("span").className = "w-2 h-2 rounded-full bg-amber-500";
-        headerText.textContent = "Session Memory";
-
-        syncDot.className = "text-[11px] text-amber-400 font-semibold flex items-center gap-1";
-        syncDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Session`;
       }
-    }
-
-    async function connectSupabase(cfg, pushLocalFirst = false) {
-      if (!cfg || !cfg.url || !cfg.anonKey || !window.supabase) {
-        setCloudStatusUI(false, "Session Memory");
-        return { ok: false, error: "Missing URL or anon key" };
-      }
-
-      try {
-        supabaseClient = window.supabase.createClient(cfg.url.trim(), cfg.anonKey.trim());
-
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("Connection timed out")), 6000)
-        );
-
-        const fetchPromise = supabaseClient
-          .from("crm_state")
-          .select("payload")
-          .eq("id", "main")
-          .maybeSingle();
-
-        const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
-        if (error) throw error;
-
-        if (data && data.payload && !pushLocalFirst) {
-          appState = {
-            credentials: data.payload.credentials || DEFAULT_STATE.credentials,
-            buyers: Array.isArray(data.payload.buyers) ? data.payload.buyers : DEFAULT_STATE.buyers,
-            leads: Array.isArray(data.payload.leads) ? data.payload.leads : DEFAULT_STATE.leads
-          };
-        } else {
-          const { error: upsertErr } = await supabaseClient.from("crm_state").upsert({
-            id: "main",
-            payload: appState,
-            updated_at: new Date().toISOString()
-          });
-          if (upsertErr) throw upsertErr;
-        }
-
-        supabaseClient
-          .channel("crm_state_realtime_" + Date.now())
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "crm_state", filter: "id=eq.main" },
-            (payload) => {
-              if (payload.new && payload.new.payload) {
-                appState = payload.new.payload;
-                if (currentUser) renderApp();
-              }
-            }
-          )
-          .subscribe();
-
-        setCloudStatusUI(true, "Supabase Cloud Ready");
-        if (currentUser) renderApp();
-        return { ok: true };
-      } catch (err) {
-        setCloudStatusUI(false, "Session Memory");
-        return { ok: false, error: err.message || "Unable to connect to Supabase" };
-      }
-    }
-
-    async function persistState() {
-      if (!isCloudConnected || !supabaseClient) return;
-      try {
-        const { error } = await supabaseClient.from("crm_state").upsert({
-          id: "main",
