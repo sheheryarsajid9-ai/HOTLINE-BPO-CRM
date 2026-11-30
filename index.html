@@ -36,8 +36,8 @@
         <div class="flex items-center justify-between gap-2 bg-slate-50 px-3.5 py-2.5 rounded-2xl border border-slate-200/70">
           <span class="text-xs font-bold text-slate-600">Workspace Status</span>
           <span id="loginCloudBadge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-            <span id="loginCloudBadgeText">Connecting Cloud...</span>
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            <span id="loginCloudBadgeText">Session Memory</span>
           </span>
         </div>
 
@@ -230,9 +230,8 @@
 
   <!-- DIRECT SUPABASE CREDENTIALS -->
   <script>
-    const RAW_SUPABASE_URL = "https://qnlsxvplqglhmavsacxz.supabase.co/rest/v1/";
     window.supabaseConfig = {
-      url: RAW_SUPABASE_URL.replace(/\/rest\/v1\/?$/, ""),
+      url: "https://qnlsxvplqglhmavsacxz.supabase.co",
       anonKey: "sb_publishable__FwMMRFLkC9hVWJwVBMk-Q_eQAL8zlj"
     };
   </script>
@@ -338,7 +337,6 @@
       return String(raw || "").replace(/\D/g, "");
     }
 
-    // Selective-buyer duplicate lookup: checks selected buyers vs other buyers
     function evaluateSelectiveBuyerDuplicates(rawPhone, selectedBuyers, ignoreLeadId = null) {
       const clean = normalizePhone(rawPhone);
       const chosen = Array.isArray(selectedBuyers) ? selectedBuyers : (selectedBuyers ? [selectedBuyers] : []);
@@ -378,4 +376,894 @@
 
         syncDot.className = "text-[11px] text-emerald-400 font-semibold flex items-center gap-1";
         syncDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Cloud`;
+      } else {
+        loginBadge.className = "inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+        loginBadge.querySelector("span").className = "w-2 h-2 rounded-full bg-amber-500";
+        loginText.textContent = labelText || "Session Memory";
+
+        headerStatus.className = "inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+        headerStatus.querySelector("span").className = "w-2 h-2 rounded-full bg-amber-500";
+        headerText.textContent = "Session Memory";
+
+        syncDot.className = "text-[11px] text-amber-400 font-semibold flex items-center gap-1";
+        syncDot.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Session`;
       }
+    }
+
+    async function initSupabaseCloud() {
+      const cfg = window.supabaseConfig || {};
+      if (!cfg.url || !cfg.anonKey || typeof window.supabase === "undefined") {
+        setCloudStatusUI(false, "Session Memory");
+        return;
+      }
+
+      setCloudStatusUI(false, "Syncing...");
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+
+      try {
+        // Direct REST check so it never hangs on builder promises
+        const res = await fetch(`${cfg.url}/rest/v1/crm_state?id=eq.main&select=payload`, {
+          headers: {
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${cfg.anonKey}`
+          },
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const rows = await res.json();
+        supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+
+        if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
+          const p = rows[0].payload;
+          appState = {
+            credentials: p.credentials || DEFAULT_STATE.credentials,
+            buyers: Array.isArray(p.buyers) ? p.buyers : DEFAULT_STATE.buyers,
+            leads: Array.isArray(p.leads) ? p.leads : DEFAULT_STATE.leads
+          };
+        } else {
+          await supabaseClient.from("crm_state").upsert({
+            id: "main",
+            payload: appState,
+            updated_at: new Date().toISOString()
+          });
+        }
+
+        supabaseClient
+          .channel("crm_state_realtime")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "crm_state", filter: "id=eq.main" },
+            (payload) => {
+              if (payload.new && payload.new.payload) {
+                appState = payload.new.payload;
+                if (currentUser) renderApp();
+              }
+            }
+          )
+          .subscribe();
+
+        setCloudStatusUI(true, "Supabase Cloud Ready");
+      } catch (err) {
+        clearTimeout(timer);
+        console.warn("Using Session Memory:", err.message);
+        setCloudStatusUI(false, "Session Memory");
+      }
+    }
+
+    async function persistState() {
+      if (!isCloudConnected || !supabaseClient) return;
+      try {
+        const { error } = await supabaseClient.from("crm_state").upsert({
+          id: "main",
+          payload: appState,
+          updated_at: new Date().toISOString()
+        });
+        if (error) throw error;
+      } catch (err) {
+        showToast("Saved in current session; cloud sync warning: " + err.message, "amber");
+      }
+    }
+
+    function showToast(msg, tone = "emerald") {
+      const el = document.getElementById("toastBanner");
+      const styles = {
+        emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
+        rose: "bg-rose-50 text-rose-800 border-rose-200",
+        amber: "bg-amber-50 text-amber-800 border-amber-200"
+      };
+      el.className = `mx-6 mt-4 px-4 py-3 rounded-xl text-xs font-semibold border shadow-sm ${styles[tone] || styles.emerald}`;
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+    }
+
+    // ---------- AUTHENTICATION ----------
+    document.getElementById("togglePwdBtn").addEventListener("click", () => {
+      const inp = document.getElementById("loginPassword");
+      const btn = document.getElementById("togglePwdBtn");
+      if (inp.type === "password") {
+        inp.type = "text";
+        btn.textContent = "Hide";
+      } else {
+        inp.type = "password";
+        btn.textContent = "Show";
+      }
+    });
+
+    document.getElementById("loginForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+      const pass = document.getElementById("loginPassword").value;
+      const errBox = document.getElementById("loginError");
+      const creds = appState.credentials || DEFAULT_STATE.credentials;
+
+      if (email === creds.adminEmail.toLowerCase() && pass === creds.adminPass) {
+        currentUser = { email: creds.adminEmail, role: "admin" };
+      } else if (email === creds.agentEmail.toLowerCase() && pass === creds.agentPass) {
+        currentUser = { email: creds.agentEmail, role: "agent" };
+      } else {
+        errBox.textContent = "Invalid work email or password. Use admin@hotlinebpo.com / Admin@123 or agent@hotlinebpo.com / Agent@123.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      errBox.classList.add("hidden");
+      document.getElementById("loginScreen").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+      renderApp();
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      currentUser = null;
+      document.getElementById("loginPassword").value = "";
+      document.getElementById("appShell").classList.add("hidden");
+      document.getElementById("loginScreen").classList.remove("hidden");
+    });
+
+    // ---------- RENDER NAVIGATION & VIEWS ----------
+    function renderApp() {
+      if (!currentUser) return;
+      const isAdmin = currentUser.role === "admin";
+
+      document.getElementById("currentUserRoleBadge").textContent = isAdmin ? "ADMIN" : "AGENT";
+      document.getElementById("currentUserRoleBadge").className = isAdmin
+        ? "text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-blue-600 text-white"
+        : "text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-600 text-white";
+      document.getElementById("currentUserEmail").textContent = currentUser.email;
+
+      const nav = document.getElementById("sidebarNav");
+      nav.innerHTML = "";
+      NAV_ITEMS.filter(item => !item.adminOnly || isAdmin).forEach(item => {
+        const btn = document.createElement("button");
+        const active = activeTab === item.id;
+        btn.className = active
+          ? "w-full text-left px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition"
+          : "w-full text-left px-3.5 py-2.5 rounded-xl text-slate-400 hover:bg-slate-900 hover:text-white text-xs font-semibold transition";
+        btn.textContent = item.label;
+        btn.onclick = () => {
+          activeTab = item.id;
+          renderApp();
+        };
+        nav.appendChild(btn);
+      });
+
+      const currentMeta = NAV_ITEMS.find(i => i.id === activeTab) || NAV_ITEMS[0];
+      document.getElementById("pageTitle").textContent = currentMeta.label;
+      document.getElementById("pageSubtitle").textContent = currentMeta.subtitle;
+
+      const main = document.getElementById("mainContent");
+      if (activeTab === "create") renderCreateLead(main);
+      else if (activeTab === "dashboard") renderDashboard(main);
+      else if (activeTab === "reports") renderReports(main);
+      else if (activeTab === "all") renderLeadsTable(main, "ALL");
+      else if (activeTab === "quoted") renderLeadsTable(main, "Quoted");
+      else if (activeTab === "rejected") renderLeadsTable(main, "Rejected");
+      else if (activeTab === "pending") renderLeadsTable(main, "Pending");
+      else if (activeTab === "buyers") renderBuyersSection(main);
+      else if (activeTab === "settings" && isAdmin) renderSettingsSection(main);
+    }
+
+    // 1 — CREATE LEAD
+    function renderCreateLead(container) {
+      const activeBuyers = appState.buyers.filter(b => b.active);
+      const defaultAgentName = currentUser.email.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+
+      container.innerHTML = `
+        <div class="max-w-3xl bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-7">
+          <div id="createDupNotice" class="hidden mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border"></div>
+          <form id="createLeadForm" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
+                <input id="cFirstName" required placeholder="e.g. John" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
+                <input id="cLastName" required placeholder="e.g. Miller" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Agent Name *</label>
+                <input id="cAgentName" required value="${defaultAgentName}" placeholder="Enter agent's full name"
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/30 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                <input id="cPhone" required placeholder="10-digit US phone" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Date of Birth *</label>
+                <input id="cDob" type="date" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+                <input id="cEmail" type="email" placeholder="customer@email.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+
+              <div class="sm:col-span-2 bg-slate-50/90 border border-slate-200 rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="text-xs font-extrabold text-slate-800">Select Target Buyer(s) for Routing & Dup Check *</label>
+                  <span class="text-[11px] text-slate-500 font-medium">Check one or more buyers</span>
+                </div>
+                <div id="selectiveBuyersList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  ${activeBuyers.map((b, idx) => `
+                    <label class="flex items-center gap-2.5 bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
+                      <input type="checkbox" name="cBuyerSelect" value="${b.name}" ${idx === 0 ? "checked" : ""}
+                        class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500" />
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-900 truncate">${b.name}</div>
+                        <div class="text-[10px] text-slate-500 truncate">${b.vertical}</div>
+                      </div>
+                    </label>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Street Address *</label>
+                <input id="cAddress" required placeholder="123 Main Street" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">City *</label>
+                <input id="cCity" required placeholder="Dallas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">State *</label>
+                  <input id="cState" required maxlength="2" placeholder="TX" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Zip Code *</label>
+                  <input id="cZip" required placeholder="75201" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Initial Status</label>
+                <select id="cStatus" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600">
+                  <option value="Pending">Pending</option>
+                  <option value="Quoted">Quoted</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-slate-700 mb-1">Comments / Transfer Notes</label>
+                <textarea id="cComments" rows="2" placeholder="Add campaign or transfer details..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"></textarea>
+              </div>
+            </div>
+            <div class="pt-2 flex justify-end">
+              <button type="submit" class="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition">
+                Submit & Route Lead
+              </button>
+            </div>
+          </form>
+        </div>
+      `;
+
+      const phoneInput = document.getElementById("cPhone");
+      const dupNotice = document.getElementById("createDupNotice");
+
+      function getSelectedBuyers() {
+        return Array.from(document.querySelectorAll('input[name="cBuyerSelect"]:checked')).map(el => el.value);
+      }
+
+      function refreshSelectiveDupPreview() {
+        const chosen = getSelectedBuyers();
+        const { blockedBuyers, otherBuyerMatches } = evaluateSelectiveBuyerDuplicates(phoneInput.value, chosen);
+
+        if (blockedBuyers.length) {
+          const details = blockedBuyers.map(b => `${b.buyer} (${b.lead.id} - ${b.lead.status})`).join(", ");
+          dupNotice.className = "mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border bg-rose-50 text-rose-800 border-rose-200";
+          dupNotice.textContent = `Duplicate blocked for selected buyer(s): ${details}. Uncheck blocked buyer(s) or choose different buyers to submit.`;
+          dupNotice.classList.remove("hidden");
+        } else if (otherBuyerMatches.length) {
+          const details = otherBuyerMatches.map(m => `${m.buyer} [${m.id} - ${m.status}]`).join(", ");
+          dupNotice.className = "mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border bg-amber-50 text-amber-800 border-amber-200";
+          dupNotice.textContent = `Phone exists on non-selected buyer(s): ${details}. Allowed for your selected buyer(s).`;
+          dupNotice.classList.remove("hidden");
+        } else {
+          dupNotice.classList.add("hidden");
+        }
+      }
+
+      phoneInput.addEventListener("input", refreshSelectiveDupPreview);
+      document.querySelectorAll('input[name="cBuyerSelect"]').forEach(cb => {
+        cb.addEventListener("change", refreshSelectiveDupPreview);
+      });
+
+      document.getElementById("createLeadForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const selectedBuyers = getSelectedBuyers();
+        if (!selectedBuyers.length) {
+          showToast("Please select at least one target buyer.", "rose");
+          return;
+        }
+
+        const phoneClean = normalizePhone(phoneInput.value);
+        const { blockedBuyers } = evaluateSelectiveBuyerDuplicates(phoneClean, selectedBuyers);
+        if (blockedBuyers.length) {
+          const names = blockedBuyers.map(b => `${b.buyer} (${b.lead.id})`).join(", ");
+          showToast(`Duplicate blocked: Phone ${phoneClean} already exists on ${names}.`, "rose");
+          return;
+        }
+
+        const agentNameVal = document.getElementById("cAgentName").value.trim() || defaultAgentName;
+        const baseFields = {
+          firstName: document.getElementById("cFirstName").value.trim(),
+          lastName: document.getElementById("cLastName").value.trim(),
+          agentName: agentNameVal,
+          phone: phoneClean,
+          dob: document.getElementById("cDob").value,
+          email: document.getElementById("cEmail").value.trim(),
+          address: document.getElementById("cAddress").value.trim(),
+          city: document.getElementById("cCity").value.trim(),
+          state: document.getElementById("cState").value.trim().toUpperCase(),
+          zip: document.getElementById("cZip").value.trim(),
+          status: document.getElementById("cStatus").value,
+          comments: document.getElementById("cComments").value.trim(),
+          createdBy: currentUser.email,
+          createdAt: new Date().toISOString().slice(0, 16).replace("T", " "),
+          adminOverride: false,
+          adminOverrideComment: ""
+        };
+
+        const createdIds = [];
+        selectedBuyers.forEach((buyerName, idx) => {
+          const leadId = "L-" + (1000 + appState.leads.length + idx + 1);
+          appState.leads.unshift({ id: leadId, buyer: buyerName, ...baseFields });
+          createdIds.push(`${leadId} → ${buyerName}`);
+        });
+
+        await persistState();
+        showToast(`Created ${createdIds.join(" | ")} (Agent: ${agentNameVal}).`);
+        e.target.reset();
+        document.getElementById("cAgentName").value = defaultAgentName;
+        dupNotice.classList.add("hidden");
+      });
+    }
+
+    // 2 — DASHBOARD
+    function renderDashboard(container) {
+      const total = appState.leads.length;
+      const quoted = appState.leads.filter(l => l.status === "Quoted").length;
+      const pending = appState.leads.filter(l => l.status === "Pending").length;
+      const rejected = appState.leads.filter(l => l.status === "Rejected").length;
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Routed Leads</div>
+              <div class="text-3xl font-extrabold text-slate-900 mt-1.5">${total}</div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+              <div class="text-xs font-bold uppercase tracking-wider text-emerald-600">Quoted Leads</div>
+              <div class="text-3xl font-extrabold text-emerald-600 mt-1.5">${quoted}</div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+              <div class="text-xs font-bold uppercase tracking-wider text-amber-600">Pending Review</div>
+              <div class="text-3xl font-extrabold text-amber-600 mt-1.5">${pending}</div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+              <div class="text-xs font-bold uppercase tracking-wider text-rose-600">Rejected Leads</div>
+              <div class="text-3xl font-extrabold text-rose-600 mt-1.5">${rejected}</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6">
+            <h3 class="text-sm font-extrabold text-slate-900 mb-4">Recent Lead Activity</h3>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-400 uppercase tracking-wider">
+                    <th class="py-2.5 pr-4">Lead ID</th>
+                    <th class="py-2.5 pr-4">Customer</th>
+                    <th class="py-2.5 pr-4">Agent</th>
+                    <th class="py-2.5 pr-4">Phone</th>
+                    <th class="py-2.5 pr-4">Buyer</th>
+                    <th class="py-2.5 pr-4">Status</th>
+                    <th class="py-2.5">Submitted</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${appState.leads.slice(0, 8).map(l => `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="py-3 pr-4 font-bold text-slate-900">${l.id}</td>
+                      <td class="py-3 pr-4 font-semibold text-slate-800">${l.firstName} ${l.lastName}</td>
+                      <td class="py-3 pr-4 text-slate-600 font-medium">${l.agentName || l.createdBy}</td>
+                      <td class="py-3 pr-4 font-mono">${l.phone}</td>
+                      <td class="py-3 pr-4 font-semibold">${l.buyer}</td>
+                      <td class="py-3 pr-4">${statusPill(l.status)}</td>
+                      <td class="py-3 text-slate-500">${l.createdAt}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 3 — REPORTS
+    function renderReports(container) {
+      const rows = appState.buyers.map(b => {
+        const bLeads = appState.leads.filter(l => l.buyer === b.name);
+        const q = bLeads.filter(l => l.status === "Quoted").length;
+        const p = bLeads.filter(l => l.status === "Pending").length;
+        const r = bLeads.filter(l => l.status === "Rejected").length;
+        const rate = bLeads.length ? Math.round((q / bLeads.length) * 100) : 0;
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="py-3.5 pr-4 font-bold text-slate-900">${b.name}</td>
+            <td class="py-3.5 pr-4 text-slate-500">${b.vertical}</td>
+            <td class="py-3.5 pr-4 font-bold">${bLeads.length}</td>
+            <td class="py-3.5 pr-4 text-emerald-600 font-bold">${q}</td>
+            <td class="py-3.5 pr-4 text-amber-600 font-bold">${p}</td>
+            <td class="py-3.5 pr-4 text-rose-600 font-bold">${r}</td>
+            <td class="py-3.5 font-extrabold text-blue-600">${rate}%</td>
+          </tr>
+        `;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6">
+          <h3 class="text-sm font-extrabold text-slate-900 mb-4">Buyer Conversion & Disposition Report</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-slate-200 text-slate-400 uppercase tracking-wider">
+                  <th class="py-2.5 pr-4">Buyer</th>
+                  <th class="py-2.5 pr-4">Vertical</th>
+                  <th class="py-2.5 pr-4">Total</th>
+                  <th class="py-2.5 pr-4">Quoted</th>
+                  <th class="py-2.5 pr-4">Pending</th>
+                  <th class="py-2.5 pr-4">Rejected</th>
+                  <th class="py-2.5">Quote Rate</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">${rows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    // 4-7 — LEADS TABLES
+    function renderLeadsTable(container, statusFilter) {
+      const isAdmin = currentUser.role === "admin";
+      let filtered = appState.leads;
+      if (statusFilter !== "ALL") filtered = filtered.filter(l => l.status === statusFilter);
+      if (buyerFilter !== "ALL") filtered = filtered.filter(l => l.buyer === buyerFilter);
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        filtered = filtered.filter(l =>
+          `${l.id} ${l.firstName} ${l.lastName} ${l.agentName || ""} ${l.phone} ${l.buyer} ${l.city} ${l.state} ${l.adminOverrideComment || ""}`.toLowerCase().includes(q)
+        );
+      }
+
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-sm flex flex-wrap gap-3 items-center justify-between">
+            <input id="leadSearchInput" value="${searchQuery}" placeholder="Search name, agent, phone, ID, city..."
+              class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs w-full sm:w-80 focus:outline-none focus:ring-2 focus:ring-blue-600" />
+            <select id="leadBuyerFilter" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+              <option value="ALL">All Buyers</option>
+              ${appState.buyers.map(b => `<option value="${b.name}" ${buyerFilter === b.name ? "selected" : ""}>${b.name}</option>`).join("")}
+            </select>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider">
+                  <tr>
+                    <th class="py-3 px-4">ID</th>
+                    <th class="py-3 px-4">Customer & Agent</th>
+                    <th class="py-3 px-4">Phone & DOB</th>
+                    <th class="py-3 px-4">Location</th>
+                    <th class="py-3 px-4">Buyer</th>
+                    <th class="py-3 px-4">Status</th>
+                    <th class="py-3 px-4">Comments & Override Notes</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${filtered.length ? filtered.map(l => {
+                    const lockedForAgent = !isAdmin && l.status === "Rejected" && !l.adminOverride;
+                    const phoneCount = appState.leads.filter(x => normalizePhone(x.phone) === normalizePhone(l.phone)).length;
+                    return `
+                      <tr class="hover:bg-slate-50/70 transition">
+                        <td class="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">${l.id}</td>
+                        <td class="py-3 px-4">
+                          <div class="font-bold text-slate-900">${l.firstName} ${l.lastName}</div>
+                          <div class="text-[11px] text-blue-700 font-semibold">Agent: ${l.agentName || l.createdBy}</div>
+                        </td>
+                        <td class="py-3 px-4">
+                          <div class="font-mono font-semibold flex items-center gap-1.5">
+                            <span>${l.phone}</span>
+                            ${phoneCount > 1 ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-sans font-bold">${phoneCount}x</span>` : ""}
+                          </div>
+                          <div class="text-[11px] text-slate-400">DOB: ${l.dob || "—"}</div>
+                        </td>
+                        <td class="py-3 px-4 text-slate-600">${l.address}, ${l.city}, ${l.state} ${l.zip}</td>
+                        <td class="py-3 px-4 font-semibold text-slate-800">${l.buyer}</td>
+                        <td class="py-3 px-4 whitespace-nowrap">
+                          ${statusPill(l.status)}
+                          ${l.adminOverride ? `<div class="mt-1"><span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Override Active</span></div>` : ""}
+                        </td>
+                        <td class="py-3 px-4 text-slate-600 max-w-xs">
+                          <div class="truncate" title="${l.comments || ""}">${l.comments || "—"}</div>
+                          ${l.adminOverrideComment ? `<div class="mt-1 text-[11px] text-indigo-800 bg-indigo-50/80 border border-indigo-100 rounded-lg px-2 py-1 truncate" title="${l.adminOverrideComment}"><strong>Override:</strong> ${l.adminOverrideComment}</div>` : ""}
+                        </td>
+                        <td class="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          ${lockedForAgent
+                            ? `<span class="text-[11px] font-semibold text-slate-400">Locked</span>`
+                            : `<button onclick="openEditModal('${l.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold transition">Edit</button>`
+                          }
+                          ${isAdmin
+                            ? `<button onclick="deleteLead('${l.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold transition">Delete</button>`
+                            : ""
+                          }
+                        </td>
+                      </tr>
+                    `;
+                  }).join("") : `<tr><td colspan="8" class="py-8 text-center text-slate-400 font-medium">No matching leads found.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("leadSearchInput").addEventListener("input", (e) => {
+        searchQuery = e.target.value;
+        renderLeadsTable(container, statusFilter);
+      });
+      document.getElementById("leadBuyerFilter").addEventListener("change", (e) => {
+        buyerFilter = e.target.value;
+        renderLeadsTable(container, statusFilter);
+      });
+    }
+
+    // BUYERS SECTION
+    function renderBuyersSection(container) {
+      const isAdmin = currentUser.role === "admin";
+      container.innerHTML = `
+        <div class="space-y-6 max-w-4xl">
+          ${isAdmin ? `
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-sm">
+              <h3 class="text-sm font-extrabold text-slate-900 mb-3">Add New Buyer</h3>
+              <form id="addBuyerForm" class="flex flex-wrap gap-3">
+                <input id="newBuyerName" required placeholder="Buyer Company Name" class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs" />
+                <input id="newBuyerVertical" required placeholder="Vertical (e.g. Auto Insurance)" class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs" />
+                <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">Add Buyer</button>
+              </form>
+            </div>
+          ` : ""}
+
+          <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider">
+                <tr>
+                  <th class="py-3 px-4">Buyer Name</th>
+                  <th class="py-3 px-4">Campaign Vertical</th>
+                  <th class="py-3 px-4">Routing Status</th>
+                  ${isAdmin ? `<th class="py-3 px-4 text-right">Admin Controls</th>` : ""}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${appState.buyers.map(b => `
+                  <tr class="hover:bg-slate-50/70">
+                    <td class="py-3.5 px-4 font-bold text-slate-900">${b.name}</td>
+                    <td class="py-3.5 px-4 text-slate-600">${b.vertical}</td>
+                    <td class="py-3.5 px-4">
+                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${b.active ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-100 text-slate-500 border border-slate-200"}">
+                        ${b.active ? "Active" : "Paused"}
+                      </span>
+                    </td>
+                    ${isAdmin ? `
+                      <td class="py-3.5 px-4 text-right space-x-2">
+                        <button onclick="renameBuyer('${b.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">Rename</button>
+                        <button onclick="toggleBuyer('${b.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 font-bold text-blue-700">${b.active ? "Pause" : "Activate"}</button>
+                        <button onclick="deleteBuyer('${b.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 font-bold text-rose-700">Delete</button>
+                      </td>
+                    ` : ""}
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      if (isAdmin) {
+        document.getElementById("addBuyerForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const name = document.getElementById("newBuyerName").value.trim();
+          const vertical = document.getElementById("newBuyerVertical").value.trim();
+          if (!name) return;
+          appState.buyers.push({ id: "b-" + Date.now(), name, vertical, active: true });
+          await persistState();
+          showToast(`Buyer "${name}" added and synced.`);
+          renderApp();
+        });
+      }
+    }
+
+    // USERS & SETTINGS (ADMIN)
+    function renderSettingsSection(container) {
+      const c = appState.credentials;
+      container.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl">
+          <div class="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm">
+            <h3 class="text-sm font-extrabold text-slate-900 mb-4">Manage CRM Login Credentials</h3>
+            <form id="credsForm" class="space-y-3 text-xs">
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">Admin Email</label>
+                <input id="setAdminEmail" value="${c.adminEmail}" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">Admin Password</label>
+                <input id="setAdminPass" value="${c.adminPass}" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">Agent Email</label>
+                <input id="setAgentEmail" value="${c.agentEmail}" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <div>
+                <label class="block font-bold text-slate-600 mb-1">Agent Password</label>
+                <input id="setAgentPass" value="${c.agentPass}" required class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+              </div>
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm">
+                Save Credentials
+              </button>
+            </form>
+          </div>
+
+          <div class="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+            <h3 class="text-sm font-extrabold text-slate-900">JSON Backup & Restore</h3>
+            <p class="text-xs text-slate-500">Download a snapshot of all leads, buyers, and settings or restore from a backup file.</p>
+            <div class="flex flex-wrap gap-3">
+              <button id="downloadJsonBtn" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Download JSON Backup</button>
+              <label class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">
+                Import JSON Backup
+                <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+              </label>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("credsForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        appState.credentials = {
+          adminEmail: document.getElementById("setAdminEmail").value.trim(),
+          adminPass: document.getElementById("setAdminPass").value,
+          agentEmail: document.getElementById("setAgentEmail").value.trim(),
+          agentPass: document.getElementById("setAgentPass").value
+        };
+        await persistState();
+        showToast("Credentials updated and synced.");
+      });
+
+      document.getElementById("downloadJsonBtn").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `hotline-bpo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+      });
+
+      document.getElementById("importJsonInput").addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            if (parsed.leads && parsed.buyers) {
+              appState = parsed;
+              await persistState();
+              showToast("Backup imported and synced across devices.");
+              renderApp();
+            }
+          } catch {
+            showToast("Invalid JSON backup file.", "rose");
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    // ---------- LEAD & BUYER ACTIONS ----------
+    function updateEditDupAlert() {
+      const leadId = document.getElementById("editLeadId").value;
+      const phoneVal = document.getElementById("editPhone").value;
+      const buyerVal = document.getElementById("editBuyer").value;
+      const alertBox = document.getElementById("editDupAlert");
+      const { blockedBuyers, otherBuyerMatches } = evaluateSelectiveBuyerDuplicates(phoneVal, [buyerVal], leadId);
+
+      if (blockedBuyers.length) {
+        const hit = blockedBuyers[0].lead;
+        alertBox.className = "text-xs font-semibold px-3.5 py-2.5 rounded-xl border bg-rose-50 text-rose-800 border-rose-200";
+        alertBox.textContent = `Duplicate for ${buyerVal}: Phone already exists on ${hit.id} (${hit.firstName} ${hit.lastName}, ${hit.status}).`;
+        alertBox.classList.remove("hidden");
+      } else if (otherBuyerMatches.length) {
+        const info = otherBuyerMatches.map(m => `${m.buyer} [${m.id} - ${m.status}]`).join(", ");
+        alertBox.className = "text-xs font-semibold px-3.5 py-2.5 rounded-xl border bg-amber-50 text-amber-800 border-amber-200";
+        alertBox.textContent = `Note: Phone exists on other buyer(s): ${info}. Allowed for ${buyerVal}.`;
+        alertBox.classList.remove("hidden");
+      } else {
+        alertBox.classList.add("hidden");
+      }
+    }
+
+    window.openEditModal = function (id) {
+      const lead = appState.leads.find(l => l.id === id);
+      if (!lead) return;
+      const isAdmin = currentUser.role === "admin";
+
+      document.getElementById("editLeadId").value = lead.id;
+      document.getElementById("editFirstName").value = lead.firstName;
+      document.getElementById("editLastName").value = lead.lastName;
+      document.getElementById("editAgentName").value = lead.agentName || lead.createdBy || "";
+      document.getElementById("editPhone").value = lead.phone;
+      document.getElementById("editDob").value = lead.dob || "";
+      document.getElementById("editEmail").value = lead.email || "";
+      document.getElementById("editAddress").value = lead.address || "";
+      document.getElementById("editCity").value = lead.city || "";
+      document.getElementById("editState").value = lead.state || "";
+      document.getElementById("editZip").value = lead.zip || "";
+      document.getElementById("editStatus").value = lead.status;
+      document.getElementById("editComments").value = lead.comments || "";
+
+      const buyerSel = document.getElementById("editBuyer");
+      buyerSel.innerHTML = appState.buyers.map(b =>
+        `<option value="${b.name}" ${b.name === lead.buyer ? "selected" : ""}>${b.name}</option>`
+      ).join("");
+
+      const overridePanel = document.getElementById("adminOverridePanel");
+      if (isAdmin) {
+        overridePanel.classList.remove("hidden");
+        document.getElementById("editAdminOverride").checked = !!lead.adminOverride;
+        document.getElementById("editAdminOverrideComment").value = lead.adminOverrideComment || "";
+      } else {
+        overridePanel.classList.add("hidden");
+      }
+
+      updateEditDupAlert();
+      document.getElementById("editModal").classList.remove("hidden");
+    };
+
+    document.getElementById("editPhone").addEventListener("input", updateEditDupAlert);
+    document.getElementById("editBuyer").addEventListener("change", updateEditDupAlert);
+    document.getElementById("closeModalBtn").onclick = () => document.getElementById("editModal").classList.add("hidden");
+    document.getElementById("cancelModalBtn").onclick = () => document.getElementById("editModal").classList.add("hidden");
+
+    document.getElementById("editLeadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("editLeadId").value;
+      const idx = appState.leads.findIndex(l => l.id === id);
+      if (idx === -1) return;
+
+      const phoneClean = normalizePhone(document.getElementById("editPhone").value);
+      const buyerName = document.getElementById("editBuyer").value;
+      const { blockedBuyers } = evaluateSelectiveBuyerDuplicates(phoneClean, [buyerName], id);
+      if (blockedBuyers.length) {
+        showToast(`Duplicate blocked: Phone ${phoneClean} already exists under ${buyerName} (${blockedBuyers[0].lead.id}).`, "rose");
+        return;
+      }
+
+      const isAdmin = currentUser.role === "admin";
+      appState.leads[idx] = {
+        ...appState.leads[idx],
+        firstName: document.getElementById("editFirstName").value.trim(),
+        lastName: document.getElementById("editLastName").value.trim(),
+        agentName: document.getElementById("editAgentName").value.trim() || appState.leads[idx].agentName,
+        phone: phoneClean,
+        dob: document.getElementById("editDob").value,
+        email: document.getElementById("editEmail").value.trim(),
+        address: document.getElementById("editAddress").value.trim(),
+        city: document.getElementById("editCity").value.trim(),
+        state: document.getElementById("editState").value.trim().toUpperCase(),
+        zip: document.getElementById("editZip").value.trim(),
+        buyer: buyerName,
+        status: document.getElementById("editStatus").value,
+        comments: document.getElementById("editComments").value.trim(),
+        adminOverride: isAdmin ? document.getElementById("editAdminOverride").checked : appState.leads[idx].adminOverride,
+        adminOverrideComment: isAdmin ? document.getElementById("editAdminOverrideComment").value.trim() : (appState.leads[idx].adminOverrideComment || "")
+      };
+
+      document.getElementById("editModal").classList.add("hidden");
+      await persistState();
+      showToast(`Lead ${id} updated.`);
+      renderApp();
+    });
+
+    window.deleteLead = async function (id) {
+      if (currentUser.role !== "admin") return;
+      appState.leads = appState.leads.filter(l => l.id !== id);
+      await persistState();
+      showToast(`Lead ${id} deleted.`, "rose");
+      renderApp();
+    };
+
+    window.renameBuyer = async function (id) {
+      const b = appState.buyers.find(x => x.id === id);
+      if (!b) return;
+      const nextName = prompt("Enter new buyer name:", b.name);
+      if (!nextName || !nextName.trim()) return;
+      const oldName = b.name;
+      b.name = nextName.trim();
+      appState.leads.forEach(l => { if (l.buyer === oldName) l.buyer = b.name; });
+      await persistState();
+      showToast(`Buyer renamed to "${b.name}".`);
+      renderApp();
+    };
+
+    window.toggleBuyer = async function (id) {
+      const b = appState.buyers.find(x => x.id === id);
+      if (!b) return;
+      b.active = !b.active;
+      await persistState();
+      renderApp();
+    };
+
+    window.deleteBuyer = async function (id) {
+      appState.buyers = appState.buyers.filter(x => x.id !== id);
+      await persistState();
+      showToast("Buyer removed.", "rose");
+      renderApp();
+    };
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const headers = ["ID", "First Name", "Last Name", "Agent Name", "Phone", "DOB", "Email", "Address", "City", "State", "Zip", "Buyer", "Status", "Comments", "Admin Override", "Admin Override Comment", "Created At"];
+      const rows = appState.leads.map(l =>
+        [l.id, l.firstName, l.lastName, l.agentName || "", l.phone, l.dob, l.email, l.address, l.city, l.state, l.zip, l.buyer, l.status, l.comments, l.adminOverride ? "Yes" : "No", l.adminOverrideComment || "", l.createdAt]
+          .map(v => `"${String(v || "").replace(/"/g, '""')}"`)
+          .join(",")
+      );
+      const csv = [headers.join(","), ...rows].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `hotline-bpo-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+
+    function statusPill(status) {
+      if (status === "Quoted") return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Quoted</span>`;
+      if (status === "Rejected") return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Rejected</span>`;
+      return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Pending</span>`;
+    }
+
+    initSupabaseCloud();
+  </script>
+</body>
+</html>
