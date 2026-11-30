@@ -34,11 +34,17 @@
 
       <form id="loginForm" class="p-7 space-y-5">
         <div class="flex items-center justify-between gap-2 bg-slate-50 px-3.5 py-2.5 rounded-2xl border border-slate-200/70">
-          <span class="text-xs font-bold text-slate-600">Workspace Status</span>
-          <span id="loginCloudBadge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-            <span id="loginCloudBadgeText">Session Memory</span>
-          </span>
+          <span class="text-xs font-bold text-slate-600">Cloud Link</span>
+          <div class="flex items-center gap-2">
+            <span id="loginCloudBadge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+              <span id="loginCloudBadgeText">Connecting...</span>
+            </span>
+            <button type="button" id="retryCloudBtn" title="Reconnect to Supabase Cloud"
+              class="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline">
+              Retry
+            </button>
+          </div>
         </div>
 
         <div id="loginError" class="hidden text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></div>
@@ -62,7 +68,7 @@
 
         <button type="submit"
           class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm py-3 rounded-xl shadow-lg shadow-blue-600/25 transition">
-          Sign In to CRM →
+          Sign In to CRM &rarr;
         </button>
       </form>
     </div>
@@ -110,7 +116,7 @@
       <header class="bg-white/90 backdrop-blur border-b border-slate-200/80 px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-20">
         <div>
           <h2 id="pageTitle" class="text-lg font-extrabold text-slate-900 tracking-tight">1 — Create Lead</h2>
-          <p id="pageSubtitle" class="text-xs text-slate-500 font-medium">Submit new customer intake and route to selected buyers</p>
+          <p id="pageSubtitle" class="text-xs text-slate-500 font-medium">Submit new customer intake and route to a selected buyer</p>
         </div>
 
         <div class="flex items-center gap-3">
@@ -118,6 +124,10 @@
             <span class="w-2 h-2 rounded-full bg-amber-500"></span>
             <span id="headerCloudStatusText">Session Memory</span>
           </span>
+          <button id="syncNowBtn"
+            class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition">
+            Sync Cloud
+          </button>
           <button id="exportCsvBtn"
             class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition">
             Export CSV
@@ -136,10 +146,10 @@
     <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
         <div>
-          <h3 class="font-extrabold text-slate-900 text-base">Edit Lead, Routing & Override</h3>
+          <h3 class="font-extrabold text-slate-900 text-base">Edit Lead, Routing &amp; Override</h3>
           <p class="text-[11px] text-slate-500">Update customer details, disposition status, and buyer assignment</p>
         </div>
-        <button id="closeModalBtn" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-500 hover:text-slate-800 font-bold text-lg">×</button>
+        <button id="closeModalBtn" class="w-8 h-8 rounded-lg hover:bg-slate-200/70 flex items-center justify-center text-slate-500 hover:text-slate-800 font-bold text-lg">&times;</button>
       </div>
       <form id="editLeadForm" class="p-6 space-y-4">
         <input type="hidden" id="editLeadId" />
@@ -228,7 +238,7 @@
     </div>
   </div>
 
-  <!-- DIRECT SUPABASE CREDENTIALS -->
+  <!-- AUTOMATIC CLOUD CONFIGURATION -->
   <script>
     window.supabaseConfig = {
       url: "https://qnlsxvplqglhmavsacxz.supabase.co",
@@ -320,9 +330,11 @@
     let buyerFilter = "ALL";
     let supabaseClient = null;
     let isCloudConnected = false;
+    let realtimeChannel = null;
+    let retryTimer = null;
 
     const NAV_ITEMS = [
-      { id: "create", label: "1 — Create Lead", subtitle: "Submit customer intake with agent attribution and selective buyer routing" },
+      { id: "create", label: "1 — Create Lead", subtitle: "Submit customer intake with agent attribution and buyer routing" },
       { id: "dashboard", label: "2 — Dashboard", subtitle: "Live operational overview across campaigns and buyers" },
       { id: "reports", label: "3 — Reports", subtitle: "Performance breakdown by buyer, agent, and disposition" },
       { id: "all", label: "4 — All Leads", subtitle: "Complete searchable database of all routed leads" },
@@ -390,19 +402,29 @@
       }
     }
 
-    async function initSupabaseCloud() {
+    function scheduleAutoReconnect() {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (!isCloudConnected) initSupabaseCloud(true);
+      }, 15000);
+    }
+
+    async function initSupabaseCloud(isBackgroundRetry = false) {
       const cfg = window.supabaseConfig || {};
       if (!cfg.url || !cfg.anonKey || typeof window.supabase === "undefined") {
         setCloudStatusUI(false, "Session Memory");
-        return;
+        scheduleAutoReconnect();
+        return false;
       }
 
-      setCloudStatusUI(false, "Syncing...");
+      if (!isBackgroundRetry) {
+        setCloudStatusUI(false, "Connecting Cloud...");
+      }
+
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
+      const timer = setTimeout(() => controller.abort(), 6000);
 
       try {
-        // Direct REST check so it never hangs on builder promises
         const res = await fetch(`${cfg.url}/rest/v1/crm_state?id=eq.main&select=payload`, {
           headers: {
             apikey: cfg.anonKey,
@@ -417,7 +439,9 @@
         }
 
         const rows = await res.json();
-        supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+        if (!supabaseClient) {
+          supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+        }
 
         if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
           const p = rows[0].payload;
@@ -427,37 +451,52 @@
             leads: Array.isArray(p.leads) ? p.leads : DEFAULT_STATE.leads
           };
         } else {
-          await supabaseClient.from("crm_state").upsert({
+          const { error: seedErr } = await supabaseClient.from("crm_state").upsert({
             id: "main",
             payload: appState,
             updated_at: new Date().toISOString()
           });
+          if (seedErr) throw seedErr;
         }
 
-        supabaseClient
-          .channel("crm_state_realtime")
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "crm_state", filter: "id=eq.main" },
-            (payload) => {
-              if (payload.new && payload.new.payload) {
-                appState = payload.new.payload;
-                if (currentUser) renderApp();
+        if (!realtimeChannel) {
+          realtimeChannel = supabaseClient
+            .channel("crm_state_realtime")
+            .on(
+              "postgres_changes",
+              { event: "*", schema: "public", table: "crm_state", filter: "id=eq.main" },
+              (payload) => {
+                if (payload.new && payload.new.payload) {
+                  const p = payload.new.payload;
+                  appState = {
+                    credentials: p.credentials || DEFAULT_STATE.credentials,
+                    buyers: Array.isArray(p.buyers) ? p.buyers : DEFAULT_STATE.buyers,
+                    leads: Array.isArray(p.leads) ? p.leads : DEFAULT_STATE.leads
+                  };
+                  if (currentUser) renderApp();
+                }
               }
-            }
-          )
-          .subscribe();
+            )
+            .subscribe();
+        }
 
+        clearTimeout(retryTimer);
         setCloudStatusUI(true, "Supabase Cloud Ready");
+        if (currentUser) renderApp();
+        return true;
       } catch (err) {
         clearTimeout(timer);
-        console.warn("Using Session Memory:", err.message);
         setCloudStatusUI(false, "Session Memory");
+        scheduleAutoReconnect();
+        return false;
       }
     }
 
     async function persistState() {
-      if (!isCloudConnected || !supabaseClient) return;
+      if (!isCloudConnected || !supabaseClient) {
+        const reconnected = await initSupabaseCloud(true);
+        if (!reconnected || !supabaseClient) return;
+      }
       try {
         const { error } = await supabaseClient.from("crm_state").upsert({
           id: "main",
@@ -466,7 +505,7 @@
         });
         if (error) throw error;
       } catch (err) {
-        showToast("Saved in current session; cloud sync warning: " + err.message, "amber");
+        showToast("Saved locally; cloud sync warning: " + err.message, "amber");
       }
     }
 
@@ -484,6 +523,26 @@
       window._toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
     }
 
+    document.getElementById("retryCloudBtn").addEventListener("click", async () => {
+      const ok = await initSupabaseCloud(false);
+      if (ok) {
+        const errBox = document.getElementById("loginError");
+        errBox.className = "text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5";
+        errBox.textContent = "Connected to Supabase Cloud!";
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("syncNowBtn").addEventListener("click", async () => {
+      const ok = await initSupabaseCloud(false);
+      if (ok) {
+        await persistState();
+        showToast("Synced with Supabase Cloud.");
+      } else {
+        showToast("Cloud unavailable; running in Session Memory.", "amber");
+      }
+    });
+
     // ---------- AUTHENTICATION ----------
     document.getElementById("togglePwdBtn").addEventListener("click", () => {
       const inp = document.getElementById("loginPassword");
@@ -497,8 +556,11 @@
       }
     });
 
-    document.getElementById("loginForm").addEventListener("submit", (e) => {
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!isCloudConnected) {
+        await initSupabaseCloud(true);
+      }
       const email = document.getElementById("loginEmail").value.trim().toLowerCase();
       const pass = document.getElementById("loginPassword").value;
       const errBox = document.getElementById("loginError");
@@ -509,6 +571,7 @@
       } else if (email === creds.agentEmail.toLowerCase() && pass === creds.agentPass) {
         currentUser = { email: creds.agentEmail, role: "agent" };
       } else {
+        errBox.className = "text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5";
         errBox.textContent = "Invalid work email or password. Use admin@hotlinebpo.com / Admin@123 or agent@hotlinebpo.com / Agent@123.";
         errBox.classList.remove("hidden");
         return;
@@ -570,121 +633,158 @@
       else if (activeTab === "settings" && isAdmin) renderSettingsSection(main);
     }
 
-    // 1 — CREATE LEAD
+    // 1 — CREATE LEAD (SELECTABLE BUYER LIST + STYLED DUP CHECK)
     function renderCreateLead(container) {
       const activeBuyers = appState.buyers.filter(b => b.active);
       const defaultAgentName = currentUser.email.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
       container.innerHTML = `
-        <div class="max-w-3xl bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 sm:p-7">
-          <div id="createDupNotice" class="hidden mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border"></div>
-          <form id="createLeadForm" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
-                <input id="cFirstName" required placeholder="e.g. John" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
-                <input id="cLastName" required placeholder="e.g. Miller" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Agent Name *</label>
-                <input id="cAgentName" required value="${defaultAgentName}" placeholder="Enter agent's full name"
-                  class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/30 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
-                <input id="cPhone" required placeholder="10-digit US phone" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Date of Birth *</label>
-                <input id="cDob" type="date" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-                <input id="cEmail" type="email" placeholder="customer@email.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
+        <div class="max-w-3xl bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <div class="px-6 sm:px-7 py-4 bg-gradient-to-r from-slate-50 via-blue-50/50 to-indigo-50/40 border-b border-slate-200/80 flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900">New Lead Intake &amp; Buyer Routing</h3>
+              <p class="text-[11px] text-slate-500 font-medium">Duplicate phone numbers are blocked per selected buyer while allowed across other buyers</p>
+            </div>
+            <span class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100/80 text-blue-700 border border-blue-200/80">
+              Smart Dup Guard
+            </span>
+          </div>
 
-              <div class="sm:col-span-2 bg-slate-50/90 border border-slate-200 rounded-2xl p-4">
-                <div class="flex items-center justify-between mb-2">
-                  <label class="text-xs font-extrabold text-slate-800">Select Target Buyer(s) for Routing & Dup Check *</label>
-                  <span class="text-[11px] text-slate-500 font-medium">Check one or more buyers</span>
-                </div>
-                <div id="selectiveBuyersList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  ${activeBuyers.map((b, idx) => `
-                    <label class="flex items-center gap-2.5 bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-blue-400 cursor-pointer transition">
-                      <input type="checkbox" name="cBuyerSelect" value="${b.name}" ${idx === 0 ? "checked" : ""}
-                        class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500" />
-                      <div class="min-w-0">
-                        <div class="text-xs font-bold text-slate-900 truncate">${b.name}</div>
-                        <div class="text-[10px] text-slate-500 truncate">${b.vertical}</div>
-                      </div>
-                    </label>
-                  `).join("")}
-                </div>
-              </div>
+          <div class="p-6 sm:p-7">
+            <div id="createDupNotice" class="hidden mb-5 rounded-2xl border p-4 transition-all"></div>
 
-              <div class="sm:col-span-2">
-                <label class="block text-xs font-bold text-slate-700 mb-1">Street Address *</label>
-                <input id="cAddress" required placeholder="123 Main Street" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">City *</label>
-                <input id="cCity" required placeholder="Dallas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
-              </div>
-              <div class="grid grid-cols-2 gap-3">
+            <form id="createLeadForm" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1">State *</label>
-                  <input id="cState" required maxlength="2" placeholder="TX" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  <label class="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
+                  <input id="cFirstName" required placeholder="e.g. John" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
                 </div>
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1">Zip Code *</label>
-                  <input id="cZip" required placeholder="75201" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
+                  <input id="cLastName" required placeholder="e.g. Miller" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Agent Name *</label>
+                  <input id="cAgentName" required value="${defaultAgentName}" placeholder="Enter agent's full name"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/40 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                  <input id="cPhone" required placeholder="10-digit US phone" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Date of Birth *</label>
+                  <input id="cDob" type="date" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+                  <input id="cEmail" type="email" placeholder="customer@email.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+
+                <!-- SELECTABLE BUYER LIST -->
+                <div class="sm:col-span-2 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-4 space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <label for="cBuyerList" class="text-xs font-extrabold text-slate-800">Select Buyer *</label>
+                    <span id="selectedBuyerVerticalBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                      ${activeBuyers[0]?.vertical || "General"}
+                    </span>
+                  </div>
+                  <select id="cBuyerList" required
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition">
+                    ${activeBuyers.map(b => `<option value="${b.name}" data-vertical="${b.vertical}">${b.name} — ${b.vertical}</option>`).join("")}
+                  </select>
+                </div>
+
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Street Address *</label>
+                  <input id="cAddress" required placeholder="123 Main Street" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">City *</label>
+                  <input id="cCity" required placeholder="Dallas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">State *</label>
+                    <input id="cState" required maxlength="2" placeholder="TX" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Zip Code *</label>
+                    <input id="cZip" required placeholder="75201" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Initial Status</label>
+                  <select id="cStatus" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 transition">
+                    <option value="Pending">Pending</option>
+                    <option value="Quoted">Quoted</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Comments / Transfer Notes</label>
+                  <textarea id="cComments" rows="2" placeholder="Add campaign or transfer details..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 transition"></textarea>
                 </div>
               </div>
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Initial Status</label>
-                <select id="cStatus" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-600">
-                  <option value="Pending">Pending</option>
-                  <option value="Quoted">Quoted</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
+              <div class="pt-2 flex justify-end">
+                <button type="submit" class="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition">
+                  Submit &amp; Route Lead
+                </button>
               </div>
-              <div class="sm:col-span-2">
-                <label class="block text-xs font-bold text-slate-700 mb-1">Comments / Transfer Notes</label>
-                <textarea id="cComments" rows="2" placeholder="Add campaign or transfer details..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"></textarea>
-              </div>
-            </div>
-            <div class="pt-2 flex justify-end">
-              <button type="submit" class="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition">
-                Submit & Route Lead
-              </button>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       `;
 
       const phoneInput = document.getElementById("cPhone");
+      const buyerSelect = document.getElementById("cBuyerList");
+      const verticalBadge = document.getElementById("selectedBuyerVerticalBadge");
       const dupNotice = document.getElementById("createDupNotice");
 
-      function getSelectedBuyers() {
-        return Array.from(document.querySelectorAll('input[name="cBuyerSelect"]:checked')).map(el => el.value);
+      function syncBuyerVerticalPill() {
+        const opt = buyerSelect.options[buyerSelect.selectedIndex];
+        verticalBadge.textContent = opt?.dataset?.vertical || "General";
       }
 
       function refreshSelectiveDupPreview() {
-        const chosen = getSelectedBuyers();
-        const { blockedBuyers, otherBuyerMatches } = evaluateSelectiveBuyerDuplicates(phoneInput.value, chosen);
+        const chosenBuyer = buyerSelect.value;
+        const { blockedBuyers, otherBuyerMatches } = evaluateSelectiveBuyerDuplicates(phoneInput.value, [chosenBuyer]);
 
         if (blockedBuyers.length) {
-          const details = blockedBuyers.map(b => `${b.buyer} (${b.lead.id} - ${b.lead.status})`).join(", ");
-          dupNotice.className = "mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border bg-rose-50 text-rose-800 border-rose-200";
-          dupNotice.textContent = `Duplicate blocked for selected buyer(s): ${details}. Uncheck blocked buyer(s) or choose different buyers to submit.`;
+          const hit = blockedBuyers[0].lead;
+          dupNotice.className = "mb-5 rounded-2xl border bg-gradient-to-r from-rose-50 to-red-50/70 border-rose-200/90 p-4 shadow-2xs";
+          dupNotice.innerHTML = `
+            <div class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white text-xs font-extrabold">!</span>
+              <div class="space-y-1 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold text-rose-900">Duplicate Lead Blocked</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">${chosenBuyer}</span>
+                </div>
+                <p class="text-rose-800 font-medium">
+                  Phone already exists under <strong class="font-bold">${hit.id}</strong> (${hit.firstName} ${hit.lastName} &bull; <span class="underline">${hit.status}</span>). Pick another buyer from the list to submit.
+                </p>
+              </div>
+            </div>
+          `;
           dupNotice.classList.remove("hidden");
         } else if (otherBuyerMatches.length) {
-          const details = otherBuyerMatches.map(m => `${m.buyer} [${m.id} - ${m.status}]`).join(", ");
-          dupNotice.className = "mb-5 text-xs font-semibold px-4 py-3 rounded-2xl border bg-amber-50 text-amber-800 border-amber-200";
-          dupNotice.textContent = `Phone exists on non-selected buyer(s): ${details}. Allowed for your selected buyer(s).`;
+          const chips = otherBuyerMatches
+            .map(m => `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-white/90 text-amber-900 border border-amber-200">${m.buyer} &bull; ${m.id} (${m.status})</span>`)
+            .join(" ");
+          dupNotice.className = "mb-5 rounded-2xl border bg-gradient-to-r from-amber-50 to-yellow-50/70 border-amber-200/90 p-4 shadow-2xs";
+          dupNotice.innerHTML = `
+            <div class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white text-xs font-extrabold">i</span>
+              <div class="space-y-1.5 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-extrabold text-amber-950">Cross-Buyer Match Detected &mdash; Routing Allowed</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">Eligible for ${chosenBuyer}</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">${chips}</div>
+              </div>
+            </div>
+          `;
           dupNotice.classList.remove("hidden");
         } else {
           dupNotice.classList.add("hidden");
@@ -692,28 +792,31 @@
       }
 
       phoneInput.addEventListener("input", refreshSelectiveDupPreview);
-      document.querySelectorAll('input[name="cBuyerSelect"]').forEach(cb => {
-        cb.addEventListener("change", refreshSelectiveDupPreview);
+      buyerSelect.addEventListener("change", () => {
+        syncBuyerVerticalPill();
+        refreshSelectiveDupPreview();
       });
 
       document.getElementById("createLeadForm").addEventListener("submit", async (e) => {
         e.preventDefault();
-        const selectedBuyers = getSelectedBuyers();
-        if (!selectedBuyers.length) {
-          showToast("Please select at least one target buyer.", "rose");
+        const buyerName = buyerSelect.value;
+        if (!buyerName) {
+          showToast("Please select a buyer from the list.", "rose");
           return;
         }
 
         const phoneClean = normalizePhone(phoneInput.value);
-        const { blockedBuyers } = evaluateSelectiveBuyerDuplicates(phoneClean, selectedBuyers);
+        const { blockedBuyers } = evaluateSelectiveBuyerDuplicates(phoneClean, [buyerName]);
         if (blockedBuyers.length) {
-          const names = blockedBuyers.map(b => `${b.buyer} (${b.lead.id})`).join(", ");
-          showToast(`Duplicate blocked: Phone ${phoneClean} already exists on ${names}.`, "rose");
+          const hit = blockedBuyers[0].lead;
+          showToast(`Duplicate blocked: Phone ${phoneClean} is already assigned to ${buyerName} (${hit.id}).`, "rose");
           return;
         }
 
         const agentNameVal = document.getElementById("cAgentName").value.trim() || defaultAgentName;
-        const baseFields = {
+        const leadId = "L-" + (1000 + appState.leads.length + 1);
+        const newLead = {
+          id: leadId,
           firstName: document.getElementById("cFirstName").value.trim(),
           lastName: document.getElementById("cLastName").value.trim(),
           agentName: agentNameVal,
@@ -724,6 +827,7 @@
           city: document.getElementById("cCity").value.trim(),
           state: document.getElementById("cState").value.trim().toUpperCase(),
           zip: document.getElementById("cZip").value.trim(),
+          buyer: buyerName,
           status: document.getElementById("cStatus").value,
           comments: document.getElementById("cComments").value.trim(),
           createdBy: currentUser.email,
@@ -732,17 +836,12 @@
           adminOverrideComment: ""
         };
 
-        const createdIds = [];
-        selectedBuyers.forEach((buyerName, idx) => {
-          const leadId = "L-" + (1000 + appState.leads.length + idx + 1);
-          appState.leads.unshift({ id: leadId, buyer: buyerName, ...baseFields });
-          createdIds.push(`${leadId} → ${buyerName}`);
-        });
-
+        appState.leads.unshift(newLead);
         await persistState();
-        showToast(`Created ${createdIds.join(" | ")} (Agent: ${agentNameVal}).`);
+        showToast(`Lead ${leadId} routed to ${buyerName} (Agent: ${agentNameVal}).`);
         e.target.reset();
         document.getElementById("cAgentName").value = defaultAgentName;
+        syncBuyerVerticalPill();
         dupNotice.classList.add("hidden");
       });
     }
@@ -833,7 +932,7 @@
 
       container.innerHTML = `
         <div class="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6">
-          <h3 class="text-sm font-extrabold text-slate-900 mb-4">Buyer Conversion & Disposition Report</h3>
+          <h3 class="text-sm font-extrabold text-slate-900 mb-4">Buyer Conversion &amp; Disposition Report</h3>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
               <thead>
@@ -884,12 +983,12 @@
                 <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider">
                   <tr>
                     <th class="py-3 px-4">ID</th>
-                    <th class="py-3 px-4">Customer & Agent</th>
-                    <th class="py-3 px-4">Phone & DOB</th>
+                    <th class="py-3 px-4">Customer &amp; Agent</th>
+                    <th class="py-3 px-4">Phone &amp; DOB</th>
                     <th class="py-3 px-4">Location</th>
                     <th class="py-3 px-4">Buyer</th>
                     <th class="py-3 px-4">Status</th>
-                    <th class="py-3 px-4">Comments & Override Notes</th>
+                    <th class="py-3 px-4">Comments &amp; Override Notes</th>
                     <th class="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -1047,7 +1146,7 @@
           </div>
 
           <div class="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
-            <h3 class="text-sm font-extrabold text-slate-900">JSON Backup & Restore</h3>
+            <h3 class="text-sm font-extrabold text-slate-900">JSON Backup &amp; Restore</h3>
             <p class="text-xs text-slate-500">Download a snapshot of all leads, buyers, and settings or restore from a backup file.</p>
             <div class="flex flex-wrap gap-3">
               <button id="downloadJsonBtn" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Download JSON Backup</button>
@@ -1263,7 +1362,7 @@
       return `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Pending</span>`;
     }
 
-    initSupabaseCloud();
+    initSupabaseCloud(false);
   </script>
 </body>
 </html>
